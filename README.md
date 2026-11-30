@@ -29,6 +29,7 @@ Progress per release (v1 to v3, before/after tables): [RESULTS.md](RESULTS.md).
 - Run it: [prebuilt image](#quick-start-prebuilt-image) or [from source](#quick-start-from-source)
 - Single-user speed, long context, prefill and quality: [Numbers](#numbers)
 - The 35B MoE: [Qwen3.6-35B-A3B](#qwen36-35b-a3b-moe-on-the-same-stack), its [byte budget](#how-fast-could-it-be-per-token-bytes-vs-608-gbs) and [64 concurrent users](#many-users-at-once-c64)
+- Inkling-2-Mini (official NVFP4/MXFP8, 128K + vision): [Inkling-2-Mini](#inkling-2-mini-264b-a34b-looped-moe-on-one-b70) and full [reproduction guide](docs/inkling2-mini.md)
 - What changed in the vLLM stack: [docs/patches.md](docs/patches.md); what each release gained: [RESULTS.md](RESULTS.md)
 - Layout of this repo: [What's in here](#whats-in-here); dead ends: [Things I tried that didn't make it](#things-i-tried-that-didnt-make-it)
 
@@ -272,11 +273,31 @@ PyTorch 0.105, as on CUDA. Full stack (`serve.sh`: graphs + MTP k=4, the same fo
 
 MTP works with the plugin (draft acceptance 55-70% on the canonical prompts).
 
+## Inkling-2-Mini (26.4B-A3.4B looped MoE) on one B70
+
+Official unmodified **Inkling-2-Mini** checkpoint (native NVFP4 + MXFP8 routed experts, BF16 attention, **vision enabled**, **128K max context**) on a single Arc Pro B70 (32 GB, stock 180 W) using [`riceharvest/vllm` branch `xpu/inkling2-b70`](https://github.com/riceharvest/vllm/tree/xpu/inkling2-b70) + AOT Xe2 SYCL & CUTLASS DPAS kernels (`build_xe2.sh`).
+
+![Inkling-2-Mini B70 Benchmarks](docs/inkling2-mini-b70-benchmarks.png)
+
+| Workload (official checkpoint, stock 180 W, vision enabled) | Speed | Notes |
+|---|---|---|
+| Single-stream raw decode (`B=1`, FULL XPU Graph) | **50.5 – 51.7 tok/s** (`19.5 ms/tok`) | `7.5x` vs M1 eager (`6.8 tok/s`) |
+| Single-stream DSpark `K=7` (`T=0.0`, real chat prompts) | **72.1 – 88.9 tok/s** | Coding `88.9`, Refactor `75.7`, Math `72.9`, Prose `72.1`; **100% (64/64) greedy parity** |
+| Single-stream DSpark `K=7` (`T=0.6` / direct code) | **93.4 tok/s** (`T=0.6` Math) / **114.2 tok/s** | Direct non-chat code completion `114.2` |
+| Max concurrent streams (**128K context + vision**) | **1,323.5 tok/s gen** / **1,598.7 total** | **112 simultaneous streams** (`11.8/stream`), **0 preemptions**, `145.6K` KV tokens (`8.68 GiB`) |
+| Cold real-codebase prefill (`3.8K` Python tokens) | **3,785.9 tok/s** (`3.9x` vs Triton) | CUTLASS Xe2 DPAS `NVFP4/MXFP8` grouped GEMM |
+
+The trick to fitting **128K max context with vision enabled** on 32 GB is `--max-num-batched-tokens 2048`: at the default `8192` with async scheduling, Inkling-2's short-conv sliding-window cache reserves 12 GiB for in-flight tokens alone (3x the entire 128K global KV cache). Capping batched tokens to `2048` brings available KV cache to `8.68 GiB` (`145,584` KV tokens, `1.11x` at 128K) and scales linearly up to **112 simultaneous unique streams** before hitting the KV ceiling at `B=128`.
+
+Full build, kernel compilation, serving flags, byte-budget analysis, and benchmark tables: **[docs/inkling2-mini.md](docs/inkling2-mini.md)** (benchmarks: `bench/inkling2_128k_concurrent.py`).
+
 ## What's in here
 
 | Path | |
 |---|---|
 | `serve.sh` | the launcher (pinned image digest, the fork overlay, flags) |
+| `docs/inkling2-mini.md` | full Inkling-2-Mini on B70 reproduction guide (build, AOT Xe2 kernels, 128K + vision serving, DSpark `K=7`, byte budget, benchmark tables) |
+| `docs/inkling2-mini-b70-benchmarks.png` | summary benchmark chart (single-stream DSpark + 128K concurrent scaling up to 112 streams) |
 | `kernels/moe-gemv/` | int4 MoE decode GEMV (SYCL source + build.sh); the built `b70_moe_gemv.so` is in release v3 |
 | `docker/` | the prebuilt image: `Dockerfile`, entrypoint `b70-serve.sh` (picks chat or JEV setup from the model), `build.sh`, `fork.env` + `overlay.sh` (the vLLM fork pins and their export) |
 | `docs/patches.md` | the vLLM changes on the fork branches: asym GPTQ on XPU, fp8 lm_head, packed MTP verify hook, embed UVA, pruned draft vocab, SergiioB's MTP / GDN / prefix-cache fixes |
@@ -295,8 +316,12 @@ MTP works with the plugin (draft acceptance 55-70% on the canonical prompts).
 
 ## Upstream
 
-The fp8 KV conversion is opt-in upstream as [intel/sycl-tla#859](https://github.com/intel/sycl-tla/pull/859) +
-[vllm-project/vllm-xpu-kernels#638](https://github.com/vllm-project/vllm-xpu-kernels/pull/638).
+- Qwen3.8 / fp8 KV conversion: [intel/sycl-tla#859](https://github.com/intel/sycl-tla/pull/859) +
+  [vllm-project/vllm-xpu-kernels#638](https://github.com/vllm-project/vllm-xpu-kernels/pull/638).
+- Dual-GPU XPU platform & Triton driver fix: [vllm-project/vllm#70720](https://github.com/vllm-project/vllm/pull/70720).
+- Standalone Inkling-2 Intel XPU support (DSpark `K=7`, vision, Xe2 `rel_attention`, graph-safe MoE sort): [vllm-project/vllm#70721](https://github.com/vllm-project/vllm/pull/70721).
+- Xe2 SYCL kernel optimizations (`moe_gather`, fused RoPE/norm/KV/SiLU/quant): [vllm-project/vllm-xpu-kernels#726](https://github.com/vllm-project/vllm-xpu-kernels/pull/726)–[#734](https://github.com/vllm-project/vllm-xpu-kernels/pull/734).
+- General-purpose CUTLASS Xe2 DPAS `NVFP4 (E2M1 x E4M3, gs=16)` grouped GEMM: [vllm-project/vllm-xpu-kernels#735](https://github.com/vllm-project/vllm-xpu-kernels/pull/735).
 
 ## License
 
