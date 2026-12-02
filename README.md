@@ -284,7 +284,9 @@ Official unmodified **Inkling-2-Mini** checkpoint (native NVFP4 + MXFP8 routed e
 | Single-stream raw decode (`B=1`, FULL XPU Graph) | **50.5 – 51.7 tok/s** (`19.5 ms/tok`) | `7.5x` vs M1 eager (`6.8 tok/s`) |
 | Single-stream DSpark `K=7` (`T=0.0`, real chat prompts) | **72.1 – 88.9 tok/s** | Coding `88.9`, Refactor `75.7`, Math `72.9`, Prose `72.1`; **100% (64/64) greedy parity** |
 | Single-stream DSpark `K=7` (`T=0.6` / direct code) | **93.4 tok/s** (`T=0.6` Math) / **114.2 tok/s** | Direct non-chat code completion `114.2` |
-| Max concurrent streams (**128K context + vision**) | **1,323.5 tok/s gen** / **1,598.7 total** | **112 simultaneous streams** (`11.8/stream`), **0 preemptions**, `145.6K` KV tokens (`8.68 GiB`) |
+| Coding-agent **128K ctx** (`FP8_DENSE=1` + `manifold_5b5b_fp16` + DSpark `K=7`) | **86.4 tok/s** (`B=1`) / **204.8 tok/s** (`B=4`) | **286,520 KV tokens** (`2.19x` @ 128K, `cos=0.998`); `B=32`: **575.1 tok/s** |
+| Coding-agent **256K ctx** (`FP8_DENSE=1` + `manifold_2b2b` + DSpark `K=7`) | **105.0 tok/s** (`B=1`) / **168.4 tok/s** (`B=4`) | **528,348 KV tokens** (`2.02x` @ 256K); `B=32`: **597.5 tok/s** |
+| Max concurrent streams (**128K context + vision**, BF16 KV) | **1,323.5 tok/s gen** / **1,598.7 total** | **112 simultaneous streams** (`11.8/stream`), **0 preemptions**, `145.6K` KV tokens (`8.68 GiB`) |
 | Cold real-codebase prefill (`3.8K` Python tokens) | **3,785.9 tok/s** (`3.9x` vs Triton) | CUTLASS Xe2 DPAS `NVFP4/MXFP8` grouped GEMM |
 
 The trick to fitting **128K max context with vision enabled** on 32 GB is `--max-num-batched-tokens 2048`: at the default `8192` with async scheduling, Inkling-2's short-conv sliding-window cache reserves 12 GiB for in-flight tokens alone (3x the entire 128K global KV cache). Capping batched tokens to `2048` brings available KV cache to `8.68 GiB` (`145,584` KV tokens, `1.11x` at 128K) and scales linearly up to **112 simultaneous unique streams** before hitting the KV ceiling at `B=128`.
@@ -322,6 +324,7 @@ Full build, kernel compilation, serving flags, byte-budget analysis, and benchma
 - Standalone Inkling-2 Intel XPU support (DSpark `K=7`, vision, Xe2 `rel_attention`, graph-safe MoE sort): [vllm-project/vllm#70721](https://github.com/vllm-project/vllm/pull/70721).
 - Xe2 SYCL kernel optimizations (`moe_gather`, fused RoPE/norm/KV/SiLU/quant): [vllm-project/vllm-xpu-kernels#726](https://github.com/vllm-project/vllm-xpu-kernels/pull/726)–[#734](https://github.com/vllm-project/vllm-xpu-kernels/pull/734).
 - General-purpose CUTLASS Xe2 DPAS `NVFP4 (E2M1 x E4M3, gs=16)` grouped GEMM: [vllm-project/vllm-xpu-kernels#735](https://github.com/vllm-project/vllm-xpu-kernels/pull/735).
+- Xe2 MXFP8 prepack fix, small-batch BF16 decode GEMM, NVFP4/MXFP8 MoE decode GEMV, and fused short-conv1d decode: [vllm-project/vllm-xpu-kernels#742](https://github.com/vllm-project/vllm-xpu-kernels/pull/742)–[#745](https://github.com/vllm-project/vllm-xpu-kernels/pull/745).
 
 ## License
 

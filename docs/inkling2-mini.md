@@ -14,7 +14,9 @@ All numbers below use the **official unmodified checkpoint** (no requantization,
 | Single-stream DSpark `K=7` greedy (`T=0.0`, real chat) | **72.1 – 88.9 tok/s** | Coding API `88.9`, Refactor `75.7`, Math `72.9`, Prose `72.1`; **100% (64/64) exact greedy parity** |
 | Single-stream DSpark `K=7` sampled (`T=0.6, top_p=0.95`) | **69.1 – 93.4 tok/s** | Math `93.4`, Refactor `70.5`, Prose `69.1` (warmed sampler) |
 | Single-stream DSpark `K=7` direct code completion (non-chat) | **114.2 tok/s** | Counting synthetic: `206.0 tok/s` |
-| Max concurrent streams (**128K max context + vision**) | **1,323.5 tok/s gen** / **1,598.7 total** | **112 simultaneous streams** (`11.8 tok/s/stream`), **0 preemptions**, `145.6K` KV tokens (`8.68 GiB`) |
+| Coding-agent **128K ctx** (`FP8_DENSE=1` + `manifold_5b5b_fp16` + DSpark `K=7`) | **86.4 tok/s** (`B=1`) / **204.8 tok/s** (`B=4`) | **286,520 KV tokens** (`2.19x` @ 128K, `8.27 GiB` KV @ `0.92` util, `cos=0.998`); `B=32`: **575.1 tok/s** |
+| Coding-agent **256K ctx** (`FP8_DENSE=1` + `manifold_2b2b` + DSpark `K=7`) | **105.0 tok/s** (`B=1`) / **168.4 tok/s** (`B=4`) | **528,348 KV tokens** (`2.02x` @ 256K, `8.22 GiB` KV @ `0.92` util); `B=32`: **597.5 tok/s** |
+| Max concurrent streams (**128K max context + vision**, BF16 KV) | **1,323.5 tok/s gen** / **1,598.7 total** | **112 simultaneous streams** (`11.8 tok/s/stream`), **0 preemptions**, `145.6K` KV tokens (`8.68 GiB`) |
 | Cold real-codebase prefill (Python source, `max_tokens=1`) | **3,785.9 tok/s** (3.8K tok) | `512`: `2,978`, `1K`: `2,958`, `2K`: `3,518`, `3.8K`: `3,786` (`3.9x` vs Triton `970 tok/s`) |
 
 ## Why `--max-num-batched-tokens 2048` Unlocks 128K Context + Vision
@@ -112,6 +114,49 @@ vllm serve ~/models/Inkling-2-Mini \
   --port 8000
 ```
 
+### Mode C: Coding-Agent Server (128K–256K Context + FP8 Dense + Packed Manifold-KV + DSpark `K=7`)
+
+Best all-around setup for coding agents (deep per-stream context, prefix caching across shared repo/system prompts, fast interactive decode):
+
+- **`VLLM_INKLING2_FP8_DENSE=1`**: dynamically quantizes BF16 attention (`qkvr`, `wo_ud`), DSpark dense projections, and a single shared `lm_head` to per-channel FP8 E4M3 W8A16 (`_xpu_C.fp8_gemm_w8a16`, ~571–587 GB/s on B70), freeing ~1.39 GiB VRAM and cutting the `B=1` active byte budget from `5.56 GB/tok` to `~3.79 GB/tok` (`+26%` `B=1` DSpark throughput: `90.7 -> 114.5 tok/s`).
+- **`VLLM_INKLING2_MANIFOLD_KV=manifold_5b5b_fp16`** *(3.12x KV compression, `cos=0.998` vs BF16)* or **`manifold_2b2b`** *(7.53x KV compression)*: packs **all 51 attention layers** (48 Inkling-2 visits + 3 DSpark draft layers) into packed `uint8` paged KV with fused Triton Hadamard-rotated relative-bias attention (`manifold_rel_attn.py`), avoiding cross-group `page_size_padded` bloat.
+
+```bash
+CUDA_VISIBLE_DEVICES="" VLLM_TARGET_DEVICE=xpu \
+VLLM_INKLING2_FP8_DENSE=1 \
+VLLM_INKLING2_MANIFOLD_KV=manifold_5b5b_fp16 \
+vllm serve ~/models/Inkling-2-Mini \
+  --served-model-name inkling2-mini \
+  --max-model-len 131072 \
+  --max-num-seqs 4 \
+  --max-num-batched-tokens 1024 \
+  --gpu-memory-utilization 0.95 \
+  --enable-prefix-caching \
+  --limit-mm-per-prompt '{"image": 0}' \
+  --speculative-config '{"method":"dspark","model":"~/models/Inkling-2-Mini","num_speculative_tokens":7}' \
+  --port 8000
+```
+
+Swap to `VLLM_INKLING2_MANIFOLD_KV=manifold_2b2b` + `--max-model-len 262144` for **256K context per stream** (`528K+` KV pool tokens).
+
+#### Verified Coding-Agent Results (`max_num_seqs=4`, `max_num_batched_tokens=1024`, `gpu_memory_utilization=0.92`, DSpark `K=7`)
+
+| Preset | `max_model_len` | Total KV Pool | Concurrency @ Max Len | `B=1` Decode | `B=4` Decode |
+|---|---:|---:|---:|---:|---:|
+| `manifold_5b5b_fp16` *(recommended)* | `131,072` (128K) | **286,520 tok** (`8.27 GiB`) | **2.19x @ 128K** | **86.4 tok/s** | **204.8 tok/s** (`51.2/user`) |
+| `manifold_2b2b` *(max context)* | `262,144` (256K) | **528,348 tok** (`8.22 GiB`) | **2.02x @ 256K** | **105.0 tok/s** | **168.4 tok/s** (`42.1/user`) |
+
+*(At `--gpu-memory-utilization 0.95–0.96`, another ~1.5–1.8 GiB of KV VRAM is available, pushing `manifold_5b5b_fp16` past `330K` KV tokens and `manifold_2b2b` past `640K` KV tokens.)*
+
+#### Opt-In Inkling-2 XPU Environment Variables (`xpu/inkling2-b70`)
+
+| Env Var | Values | Effect |
+|---|---|---|
+| `VLLM_INKLING2_FP8_DENSE` | `0` (default) / `1` | W8A16 FP8 dense attention + DSpark + shared `lm_head` (`-32%` `B=1` bytes, `+1.39 GiB` KV VRAM) |
+| `VLLM_INKLING2_MANIFOLD_KV` | `""` (default), `manifold_5b5b_fp16`, `manifold_2b2b` | Packed Manifold-KV (KV800) across all 48 Inkling-2 + 3 DSpark layers |
+| `VLLM_INKLING2_LOOP_PASSES` | `3` (default), `1`, `2` | Override core loop pass count (remaps DSpark aux layers automatically) |
+| `VLLM_INKLING2_MOE_TOPK` | `8` (default), `1..8` | Override active MoE experts per token with weight-preserving renormalization |
+
 **Tip on sampled (`T > 0`) latency:** send one short `temperature=0.6` warmup request right after server startup so Intel Triton finishes compiling `_topk_topp_kernel` before timing your first real sampled prompt (otherwise the very first sampled request takes a one-time JIT hit).
 
 ## Full Benchmark Breakdown
@@ -190,6 +235,10 @@ Everything general-purpose from this work was submitted upstream:
 - **vllm-xpu-kernels:**
   - [vllm-project/vllm-xpu-kernels#726](https://github.com/vllm-project/vllm-xpu-kernels/pull/726)–[#734](https://github.com/vllm-project/vllm-xpu-kernels/pull/734) — Xe2 SYCL kernel optimizations (`moe_gather`, `fused_rope_norm_store_kv_fp8`, `fused_silu_mul_block_quant`, `fused_qk_norm_rope`, `multimodal_rope`, etc.)
   - [vllm-project/vllm-xpu-kernels#735](https://github.com/vllm-project/vllm-xpu-kernels/pull/735) — General-purpose CUTLASS Xe2 DPAS `NVFP4 (E2M1 x E4M3, gs=16)` grouped GEMM + test suite
+  - [vllm-project/vllm-xpu-kernels#742](https://github.com/vllm-project/vllm-xpu-kernels/pull/742) — Fix Xe2 `mxfp8` prepack scale layout
+  - [vllm-project/vllm-xpu-kernels#743](https://github.com/vllm-project/vllm-xpu-kernels/pull/743) — Xe2 small-batch BF16 decode GEMM/GEMV
+  - [vllm-project/vllm-xpu-kernels#744](https://github.com/vllm-project/vllm-xpu-kernels/pull/744) — Xe2 NVFP4/MXFP8 MoE decode GEMV (stacked on `#735`)
+  - [vllm-project/vllm-xpu-kernels#745](https://github.com/vllm-project/vllm-xpu-kernels/pull/745) — Fused XPU short-conv1d decode kernel
 - **Fork (Inkling2-specific decode kernels):**
   - [`riceharvest/vllm` (`xpu/inkling2-b70`)](https://github.com/riceharvest/vllm/tree/xpu/inkling2-b70)
   - [`riceharvest/vllm-xpu-kernels#10`](https://github.com/riceharvest/vllm-xpu-kernels/pull/10) (`superopt/inkling2-xe2-decode`)
