@@ -3,6 +3,17 @@
 What each release changed, measured on one Intel Arc Pro B70 (32 GB, stock 275 W), one request at a time, greedy,
 512-token answers. Details and methods are in the [README](README.md). Newest first.
 
+## `feat/qwen4-exp-xpu` (2026-12-05): Qwen4-35B-A3B-MXFP4-AutoRound on one B70
+
+Upstream vLLM XPU port on [`riceharvest/vllm` (`feat/qwen4-exp-xpu`, `b58515f96f`)](https://github.com/riceharvest/vllm/tree/feat/qwen4-exp-xpu)
+with `torch 2.15.0+xpu`, `triton 3.9.0+xpu`, and `vllm-xpu-kernels 0.1.17`. `engram_config={"cpu_offload": True}` decodes
+the `~21.1 GiB` MXFP8 PLE table on host CPU and stages active rows to XPU.
+
+- **Plain (XPU Graph, `enforce_eager=False`):** **55.19 – 55.32 tok/s** (128 output tokens, `B=1`, `22.02 GiB` VRAM, `3.5 GiB` KV).
+- **MTP (`num_speculative_tokens=2`, `cudagraph_mode="FULL_DECODE_ONLY"`):** **70.86 – 75.65 tok/s** (mean `73.44 tok/s`, `23.86 GiB` VRAM, `1.8 GiB` KV, **32/32** greedy token-ID parity vs plain).
+
+See [docs/qwen4-35b-a3b.md](docs/qwen4-35b-a3b.md) for details and reproduction.
+
 ## image b70.7 (2026-10-18): rebased onto vLLM v0.32.0
 
 Image `ghcr.io/riceharvest/b70-vllm:v0.32.0-b70.7`: same patches and kernels on the `vllm/vllm-openai-xpu:v0.32.0`

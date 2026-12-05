@@ -1,15 +1,27 @@
 # Intel Arc Pro B70 Cookbook
 
-Single-card **Intel Arc Pro B70 (32 GB)** vLLM XPU recipes, AOT Xe2 kernels, quantizers, and benchmarks for **Inkling-2-Mini**, **Qwen3.8-27B**, and **Qwen3.6-35B-A3B**.
+Single-card **Intel Arc Pro B70 (32 GB)** vLLM XPU recipes, AOT Xe2 kernels, quantizers, and benchmarks for **Qwen4-35B-A3B**, **Inkling-2-Mini**, **Qwen3.8-27B**, and **Qwen3.6-35B-A3B**.
 
 Made by [@imdariotoo](https://x.com/imdariotoo). I post my B70 and local-model releases on X, so follow there for the next ones.
 
 **Where to look**
 
+- **Qwen4-35B-A3B (MXFP4 + MXFP8 PLE, MTP k=2):** [Qwen4-35B-A3B](#qwen4-35b-a3b-mxfp4--mxfp8-ple-on-one-b70) and [reproduction guide](docs/qwen4-35b-a3b.md)
 - **Inkling-2-Mini (26.4B-A3.4B, 128K/256K + vision, DSpark K=7):** [Inkling-2-Mini](#inkling-2-mini-264b-a34b-looped-moe-on-one-b70) and full [reproduction guide](docs/inkling2-mini.md)
 - **Qwen3.8-27B (262K + vision, MTP k=4, asym GPTQ):** [prebuilt image](#quick-start-prebuilt-image) · [from source](#quick-start-from-source) · [Numbers](#numbers)
 - **Qwen3.6-35B-A3B MoE:** [Qwen3.6-35B-A3B](#qwen36-35b-a3b-moe-on-the-same-stack), its [byte budget](#how-fast-could-it-be-per-token-bytes-vs-608-gbs) and [64 concurrent users](#many-users-at-once-c64)
 - **Stack & releases:** [docs/patches.md](docs/patches.md) · [RESULTS.md](RESULTS.md) · [What's in here](#whats-in-here) · [Dead ends](#things-i-tried-that-didnt-make-it)
+
+## Qwen4-35B-A3B (MXFP4 + MXFP8 PLE) on one B70
+
+Official **`intel-ai/Qwen4-35B-A3B-MXFP4-AutoRound`** checkpoint (`engram_config={"cpu_offload": True}` for the `~21.1 GiB` MXFP8 PLE table) on a single Arc Pro B70 (32 GB) using [`riceharvest/vllm` branch `feat/qwen4-exp-xpu`](https://github.com/riceharvest/vllm/tree/feat/qwen4-exp-xpu) (`b58515f96f`).
+
+| Mode (`B=1`, 128 output tokens, greedy) | Speed | Notes |
+|---|---|---|
+| Plain (`enforce_eager=False`, XPU Graph) | **55.19 – 55.32 tok/s** | `22.02 GiB` VRAM, `3.5 GiB` KV; `1.83×` vs TensorFold `TP1` `ultra` (`30.15 tok/s`) |
+| **MTP (`num_speculative_tokens=2`, `FULL_DECODE_ONLY`)** | **70.86 – 75.65 tok/s** (mean `73.44`) | `23.86 GiB` VRAM, `1.8 GiB` KV; **32/32 greedy parity**; beats TensorFold `TP4` `ultra` MTP (`55.9 tok/s`) |
+
+Full setup, fixes, and reproduction snippet: **[docs/qwen4-35b-a3b.md](docs/qwen4-35b-a3b.md)**.
 
 ## Inkling-2-Mini (26.4B-A3.4B looped MoE) on one B70
 
