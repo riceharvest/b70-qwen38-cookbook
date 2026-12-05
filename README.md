@@ -1,10 +1,37 @@
-# Qwen3.8-27B on one Intel Arc Pro B70
+# Intel Arc Pro B70 Cookbook
 
-I spent a couple of days squeezing Qwen3.8-27B onto a single Arc Pro B70 (32 GB), mostly with kernel work. This repo
-has everything needed to reproduce it: launcher, vLLM changes (on fork branches), attention kernel patches (+ a prebuilt `.so`), the
-quantizer, and the benchmark and quality scripts.
+Single-card **Intel Arc Pro B70 (32 GB)** vLLM XPU recipes, AOT Xe2 kernels, quantizers, and benchmarks for **Inkling-2-Mini**, **Qwen3.8-27B**, and **Qwen3.6-35B-A3B**.
 
 Made by [@imdariotoo](https://x.com/imdariotoo). I post my B70 and local-model releases on X, so follow there for the next ones.
+
+**Where to look**
+
+- **Inkling-2-Mini (26.4B-A3.4B, 128K/256K + vision, DSpark K=7):** [Inkling-2-Mini](#inkling-2-mini-264b-a34b-looped-moe-on-one-b70) and full [reproduction guide](docs/inkling2-mini.md)
+- **Qwen3.8-27B (262K + vision, MTP k=4, asym GPTQ):** [prebuilt image](#quick-start-prebuilt-image) · [from source](#quick-start-from-source) · [Numbers](#numbers)
+- **Qwen3.6-35B-A3B MoE:** [Qwen3.6-35B-A3B](#qwen36-35b-a3b-moe-on-the-same-stack), its [byte budget](#how-fast-could-it-be-per-token-bytes-vs-608-gbs) and [64 concurrent users](#many-users-at-once-c64)
+- **Stack & releases:** [docs/patches.md](docs/patches.md) · [RESULTS.md](RESULTS.md) · [What's in here](#whats-in-here) · [Dead ends](#things-i-tried-that-didnt-make-it)
+
+## Inkling-2-Mini (26.4B-A3.4B looped MoE) on one B70
+
+Official unmodified **Inkling-2-Mini** checkpoint (native NVFP4 + MXFP8 routed experts, BF16 attention, **vision enabled**, **128K max context**) on a single Arc Pro B70 (32 GB, stock 180 W) using [`riceharvest/vllm` branch `xpu/inkling2-b70`](https://github.com/riceharvest/vllm/tree/xpu/inkling2-b70) + AOT Xe2 SYCL & CUTLASS DPAS kernels (`build_xe2.sh`).
+
+![Inkling-2-Mini B70 Benchmarks](docs/inkling2-mini-b70-benchmarks.png)
+
+| Workload (official checkpoint, stock 180 W, vision enabled) | Speed | Notes |
+|---|---|---|
+| Single-stream raw decode (`B=1`, FULL XPU Graph) | **50.5 – 51.7 tok/s** (`19.5 ms/tok`) | `7.5x` vs M1 eager (`6.8 tok/s`) |
+| Single-stream DSpark `K=7` (`T=0.0`, real chat prompts) | **72.1 – 88.9 tok/s** | Coding `88.9`, Refactor `75.7`, Math `72.9`, Prose `72.1`; **100% (64/64) greedy parity** |
+| Single-stream DSpark `K=7` (`T=0.6` / direct code) | **93.4 tok/s** (`T=0.6` Math) / **114.2 tok/s** | Direct non-chat code completion `114.2` |
+| Coding-agent **128K ctx** (`FP8_DENSE=1` + `manifold_5b5b_fp16` + DSpark `K=7`) | **86.4 tok/s** (`B=1`) / **204.8 tok/s** (`B=4`) | **286,520 KV tokens** (`2.19x` @ 128K, `cos=0.998`); `B=32`: **575.1 tok/s** |
+| Coding-agent **256K ctx** (`FP8_DENSE=1` + `manifold_2b2b` + DSpark `K=7`) | **105.0 tok/s** (`B=1`) / **168.4 tok/s** (`B=4`) | **528,348 KV tokens** (`2.02x` @ 256K); `B=32`: **597.5 tok/s** |
+| Max concurrent streams (**128K context + vision**, BF16 KV) | **1,323.5 tok/s gen** / **1,598.7 total** | **112 simultaneous streams** (`11.8/stream`), **0 preemptions**, `145.6K` KV tokens (`8.68 GiB`) |
+| Cold real-codebase prefill (`3.8K` Python tokens) | **3,785.9 tok/s** (`3.9x` vs Triton) | CUTLASS Xe2 DPAS `NVFP4/MXFP8` grouped GEMM |
+
+The trick to fitting **128K max context with vision enabled** on 32 GB is `--max-num-batched-tokens 2048`: at the default `8192` with async scheduling, Inkling-2's short-conv sliding-window cache reserves 12 GiB for in-flight tokens alone (3x the entire 128K global KV cache). Capping batched tokens to `2048` brings available KV cache to `8.68 GiB` (`145,584` KV tokens, `1.11x` at 128K) and scales linearly up to **112 simultaneous unique streams** before hitting the KV ceiling at `B=128`.
+
+Full build, kernel compilation, serving flags, byte-budget analysis, and benchmark tables: **[docs/inkling2-mini.md](docs/inkling2-mini.md)** (benchmarks: `bench/inkling2_128k_concurrent.py`).
+
+## Qwen3.8-27B on one Intel Arc Pro B70
 
 What you get on one card, on the pinned `vllm/vllm-openai-xpu:v0.32.0` image:
 
@@ -23,15 +50,6 @@ New to the B70? [Awesome Arc Pro B70](https://github.com/riceharvest/awesome-b70
 Want llama.cpp instead of vLLM? [b70-llama-builds](https://github.com/riceharvest/b70-llama-builds) has prebuilt llama.cpp for the B70: SYCL compiled ahead of time for the card with the oneAPI runtime bundled (no oneAPI install, no hour-long build), and Vulkan with the B70 fixes.
 
 Progress per release (v1 to v3, before/after tables): [RESULTS.md](RESULTS.md).
-
-**Where to look**
-
-- Run it: [prebuilt image](#quick-start-prebuilt-image) or [from source](#quick-start-from-source)
-- Single-user speed, long context, prefill and quality: [Numbers](#numbers)
-- The 35B MoE: [Qwen3.6-35B-A3B](#qwen36-35b-a3b-moe-on-the-same-stack), its [byte budget](#how-fast-could-it-be-per-token-bytes-vs-608-gbs) and [64 concurrent users](#many-users-at-once-c64)
-- Inkling-2-Mini (official NVFP4/MXFP8, 128K + vision): [Inkling-2-Mini](#inkling-2-mini-264b-a34b-looped-moe-on-one-b70) and full [reproduction guide](docs/inkling2-mini.md)
-- What changed in the vLLM stack: [docs/patches.md](docs/patches.md); what each release gained: [RESULTS.md](RESULTS.md)
-- Layout of this repo: [What's in here](#whats-in-here); dead ends: [Things I tried that didn't make it](#things-i-tried-that-didnt-make-it)
 
 ## Quick start (prebuilt image)
 
@@ -65,7 +83,7 @@ pinned in `docker/fork.env`; the build copies the files they change over the sto
 ## Quick start (from source)
 
 ```bash
-git clone https://github.com/riceharvest/b70-qwen38-cookbook && cd b70-qwen38-cookbook
+git clone https://github.com/riceharvest/b70-cookbook && cd b70-cookbook
 hf download darioooooo0o/Qwen3.8-27B-GPTQ-Int4-asym --local-dir ~/models/qwen38-b70
 # attention kernels for the pinned image (optional, but it's the fast path)
 gh release download v3 -p '*.so' -D kernels   # attention kernels + MoE decode GEMV (or grab them from Releases)
@@ -272,26 +290,6 @@ PyTorch 0.105, as on CUDA. Full stack (`serve.sh`: graphs + MTP k=4, the same fo
 | localmaxxing verified (reasoning-v1 / code-v1) | | **237.0 / 208.7 tok/s** |
 
 MTP works with the plugin (draft acceptance 55-70% on the canonical prompts).
-
-## Inkling-2-Mini (26.4B-A3.4B looped MoE) on one B70
-
-Official unmodified **Inkling-2-Mini** checkpoint (native NVFP4 + MXFP8 routed experts, BF16 attention, **vision enabled**, **128K max context**) on a single Arc Pro B70 (32 GB, stock 180 W) using [`riceharvest/vllm` branch `xpu/inkling2-b70`](https://github.com/riceharvest/vllm/tree/xpu/inkling2-b70) + AOT Xe2 SYCL & CUTLASS DPAS kernels (`build_xe2.sh`).
-
-![Inkling-2-Mini B70 Benchmarks](docs/inkling2-mini-b70-benchmarks.png)
-
-| Workload (official checkpoint, stock 180 W, vision enabled) | Speed | Notes |
-|---|---|---|
-| Single-stream raw decode (`B=1`, FULL XPU Graph) | **50.5 – 51.7 tok/s** (`19.5 ms/tok`) | `7.5x` vs M1 eager (`6.8 tok/s`) |
-| Single-stream DSpark `K=7` (`T=0.0`, real chat prompts) | **72.1 – 88.9 tok/s** | Coding `88.9`, Refactor `75.7`, Math `72.9`, Prose `72.1`; **100% (64/64) greedy parity** |
-| Single-stream DSpark `K=7` (`T=0.6` / direct code) | **93.4 tok/s** (`T=0.6` Math) / **114.2 tok/s** | Direct non-chat code completion `114.2` |
-| Coding-agent **128K ctx** (`FP8_DENSE=1` + `manifold_5b5b_fp16` + DSpark `K=7`) | **86.4 tok/s** (`B=1`) / **204.8 tok/s** (`B=4`) | **286,520 KV tokens** (`2.19x` @ 128K, `cos=0.998`); `B=32`: **575.1 tok/s** |
-| Coding-agent **256K ctx** (`FP8_DENSE=1` + `manifold_2b2b` + DSpark `K=7`) | **105.0 tok/s** (`B=1`) / **168.4 tok/s** (`B=4`) | **528,348 KV tokens** (`2.02x` @ 256K); `B=32`: **597.5 tok/s** |
-| Max concurrent streams (**128K context + vision**, BF16 KV) | **1,323.5 tok/s gen** / **1,598.7 total** | **112 simultaneous streams** (`11.8/stream`), **0 preemptions**, `145.6K` KV tokens (`8.68 GiB`) |
-| Cold real-codebase prefill (`3.8K` Python tokens) | **3,785.9 tok/s** (`3.9x` vs Triton) | CUTLASS Xe2 DPAS `NVFP4/MXFP8` grouped GEMM |
-
-The trick to fitting **128K max context with vision enabled** on 32 GB is `--max-num-batched-tokens 2048`: at the default `8192` with async scheduling, Inkling-2's short-conv sliding-window cache reserves 12 GiB for in-flight tokens alone (3x the entire 128K global KV cache). Capping batched tokens to `2048` brings available KV cache to `8.68 GiB` (`145,584` KV tokens, `1.11x` at 128K) and scales linearly up to **112 simultaneous unique streams** before hitting the KV ceiling at `B=128`.
-
-Full build, kernel compilation, serving flags, byte-budget analysis, and benchmark tables: **[docs/inkling2-mini.md](docs/inkling2-mini.md)** (benchmarks: `bench/inkling2_128k_concurrent.py`).
 
 ## What's in here
 

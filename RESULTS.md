@@ -79,7 +79,7 @@ session (101.4 / 72.6 vs 101.2 / 72.9).
 
 ## v3 (2026-10-15): Qwen3.6-35B-A3B MoE
 
-[Release](https://github.com/riceharvest/b70-qwen38-cookbook/releases/tag/v3) · image `ghcr.io/riceharvest/b70-vllm:v0.31.0-b70.3`
+[Release](https://github.com/riceharvest/b70-cookbook/releases/tag/v3) · image `ghcr.io/riceharvest/b70-vllm:v0.31.0-b70.3`
 
 New: int4 MoE decode GEMV (`kernels/moe-gemv/`), fp8 weight-only for the linears a checkpoint ships in bf16
 (`patches/b70/patch_linear_fp8.py`). palmfuture/Qwen3.6-35B-A3B-GPTQ-Int4, 16K context, decode tok/s code / prose:
@@ -102,7 +102,7 @@ Proposed upstream from this release: int4 MoE GEMV as
 
 ## v2 (2026-10-15): packed MTP verify fixed
 
-[Release](https://github.com/riceharvest/b70-qwen38-cookbook/releases/tag/v2) · image `ghcr.io/riceharvest/b70-vllm:v0.31.0-b70.2`
+[Release](https://github.com/riceharvest/b70-cookbook/releases/tag/v2) · image `ghcr.io/riceharvest/b70-vllm:v0.31.0-b70.2`
 
 Fix: with the v1 kernel, packed MTP verify could output `!!!!` (a fully masked KV split gave a softmax sum of 0, and
 0 x 1/0 = NaN). The v2 kernel adds a zero-sum guard, and packed verify is on by default again.
@@ -115,7 +115,7 @@ Fix: with the v1 kernel, packed MTP verify could output `!!!!` (a fully masked K
 
 ## v1 (2026-10-12): Qwen3.8-27B on one B70
 
-[Release](https://github.com/riceharvest/b70-qwen38-cookbook/releases/tag/v1)
+[Release](https://github.com/riceharvest/b70-cookbook/releases/tag/v1)
 
 Our asymmetric GPTQ int4 quant, fp8-KV attention kernels, packed MTP verify, fp8 lm_head, 262K context. Compared with
 the setup we started from ([SergiioB's cookbook](https://github.com/SergiioB/intel-arc-pro-b70-inference-cookbook) on

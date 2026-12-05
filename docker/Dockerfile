@@ -3,7 +3,7 @@
 #   docker/overlay.sh &&
 #   docker build -f docker/Dockerfile -t ghcr.io/riceharvest/b70-vllm:v0.32.0-b70.7 .
 FROM vllm/vllm-openai-xpu:v0.32.0@sha256:20509fabe50dda62c09c0786d1a6effa299d3dbdddcc49331b93e65144652a8c
-LABEL org.opencontainers.image.source="https://github.com/riceharvest/b70-qwen38-cookbook" \
+LABEL org.opencontainers.image.source="https://github.com/riceharvest/b70-cookbook" \
       org.opencontainers.image.description="vLLM XPU v0.32.0 for Intel Arc Pro B70: B70 fork changes + B70 attention kernels baked in" \
       org.opencontainers.image.licenses="MIT"
 COPY runtime /opt/b70
