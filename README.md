@@ -19,7 +19,7 @@ Official unmodified **Inkling-2-Mini** checkpoint (native NVFP4 + MXFP8 routed e
 
 | Workload (official checkpoint, stock 180 W, vision enabled) | Speed | Notes |
 |---|---|---|
-| Single-stream raw decode (`B=1`, FULL XPU Graph) | **50.5 – 51.7 tok/s** (`19.5 ms/tok`) | `7.5x` vs M1 eager (`6.8 tok/s`) |
+| Single-stream raw decode (`B=1`, FULL XPU Graph) | **50.5 – 51.7 tok/s** (`19.5 ms/tok`) | `7.5x` vs M1 eager (`6.8 tok/s`); **`1.636x`** (`+63.6%`) vs PyTorch/Triton fallback (`31.16 -> 50.98 tok/s` ABBA) |
 | Single-stream DSpark `K=7` (`T=0.0`, real chat prompts) | **72.1 – 88.9 tok/s** | Coding `88.9`, Refactor `75.7`, Math `72.9`, Prose `72.1`; **100% (64/64) greedy parity** |
 | Single-stream DSpark `K=7` (`T=0.6` / direct code) | **93.4 tok/s** (`T=0.6` Math) / **114.2 tok/s** | Direct non-chat code completion `114.2` |
 | Coding-agent **128K ctx** (`FP8_DENSE=1` + `manifold_5b5b_fp16` + DSpark `K=7`) | **86.4 tok/s** (`B=1`) / **204.8 tok/s** (`B=4`) | **286,520 KV tokens** (`2.19x` @ 128K, `cos=0.998`); `B=32`: **575.1 tok/s** |

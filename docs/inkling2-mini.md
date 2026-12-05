@@ -207,6 +207,21 @@ Real Python source code (`model.py` + `attention.py`), comparing before and afte
 
 *(Synthetic repeated text at 2K tokens peaks at `5,218.8 tok/s` / `391.9 ms` due to concentrated expert routing.)*
 
+### 4. Paired-Subprocess Kernel-Only ABBA (`A1 -> B1 -> B2 -> A2`, `2026-12-05`)
+
+To isolate the **pure end-to-end speedup of the custom Xe2 kernels** (`_inkling2_xe2.so` + `_inkling2_cutlass_xe2.so`) with identical model, BF16 dense weights (`VLLM_INKLING2_FP8_DENSE=0`), plain `B=1` greedy decode (`256` output tokens, `max_model_len=4096`), and fresh engine subprocesses per arm:
+
+| Arm | `xe2` / `cutlass` | `A1 / B1` | `A2 / B2` | Mean | Speedup |
+|---|---:|---:|---:|---:|---:|
+| **Arm A (PyTorch / Triton / oneDNN fallback)** | `False / False` | `31.15 tok/s` | `31.16 tok/s` | **`31.16 tok/s`** | `1.00×` |
+| **Arm B (`_inkling2_xe2.so` + `_inkling2_cutlass_xe2.so`)** | `True / True` | `51.03 tok/s` | `50.92 tok/s` | **`50.98 tok/s`** | **`1.636×` (`+63.6%`)** |
+
+In a separate paired ABBA (`bench/inkling2_dspark_fp8_abba_receipt.json`) enabling `DSpark K=7 + VLLM_INKLING2_FP8_DENSE=1` on top of the Xe2 kernels:
+- **Arm A (Plain Xe2, `FP8_DENSE=0`):** `51.08 tok/s` mean (`A1=51.17`, `A2=50.98`)
+- **Arm B (`DSpark K=7 + FP8_DENSE=1`):** **`87.63 tok/s`** mean (`B1=86.53`, `B2=88.74` → `1.716×` over plain Xe2, **`2.81×`** over the `31.16 tok/s` fallback baseline; **`116.5 tok/s`** on `code`).
+
+Raw receipts: [`bench/inkling2_kernel_abba_receipt.json`](../bench/inkling2_kernel_abba_receipt.json) and [`bench/inkling2_dspark_fp8_abba_receipt.json`](../bench/inkling2_dspark_fp8_abba_receipt.json).
+
 ## Per-Token Byte Budget vs. 608 GB/s GDDR6 Roofline
 
 Inkling-2-Mini runs 48 logical decoder layers (`0..5`, `6..17` looped 3x, `18..23`) on unmodified official weights:

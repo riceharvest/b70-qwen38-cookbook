@@ -1,0 +1,212 @@
+{
+  "model": "/mnt/ssd/inkling2-workspace/Inkling-2-Mini",
+  "arm_a": "Plain decode (no DSpark, FP8_DENSE=0)",
+  "arm_b": "DSpark K=7 + VLLM_INKLING2_FP8_DENSE=1",
+  "arm_a_mean_tok_s": 51.08,
+  "arm_b_mean_tok_s": 87.63,
+  "speedup": 1.716,
+  "parity": {
+    "code": {
+      "exact_all_4": false,
+      "hashes": {
+        "A1": "ee8808f713981a19",
+        "B1": "485a3d0495fb5ca7",
+        "B2": "2ae8151a16f10bb4",
+        "A2": "4b8e3932785bf89d"
+      }
+    },
+    "math": {
+      "exact_all_4": false,
+      "hashes": {
+        "A1": "3b100dca1e8966d3",
+        "B1": "532914fc9a24fe00",
+        "B2": "532914fc9a24fe00",
+        "A2": "3b100dca1e8966d3"
+      }
+    },
+    "refactor": {
+      "exact_all_4": false,
+      "hashes": {
+        "A1": "db54e3d8756b32d5",
+        "B1": "d86addf4457e00fa",
+        "B2": "db54e3d8756b32d5",
+        "A2": "a905e8295cda3cbf"
+      }
+    },
+    "prose": {
+      "exact_all_4": false,
+      "hashes": {
+        "A1": "cf8fcc9ba68d69a7",
+        "B1": "d063d37772372bf5",
+        "B2": "09eee434af522c1e",
+        "A2": "9f0bfed3e9ad1530"
+      }
+    }
+  },
+  "runs": [
+    {
+      "arm": "A",
+      "load_s": 40.4,
+      "peak_vram_gib": 0.0,
+      "cases": [
+        {
+          "name": "code",
+          "in_tokens": 29,
+          "out_tokens": 256,
+          "elapsed_s": 5.0682,
+          "e2e_tok_s": 50.51,
+          "token_sha256_16": "ee8808f713981a19"
+        },
+        {
+          "name": "math",
+          "in_tokens": 37,
+          "out_tokens": 256,
+          "elapsed_s": 5.0017,
+          "e2e_tok_s": 51.18,
+          "token_sha256_16": "3b100dca1e8966d3"
+        },
+        {
+          "name": "refactor",
+          "in_tokens": 28,
+          "out_tokens": 256,
+          "elapsed_s": 4.9675,
+          "e2e_tok_s": 51.53,
+          "token_sha256_16": "db54e3d8756b32d5"
+        },
+        {
+          "name": "prose",
+          "in_tokens": 31,
+          "out_tokens": 256,
+          "elapsed_s": 4.9724,
+          "e2e_tok_s": 51.48,
+          "token_sha256_16": "cf8fcc9ba68d69a7"
+        }
+      ],
+      "mean_e2e_tok_s": 51.17,
+      "label": "A1"
+    },
+    {
+      "arm": "B",
+      "load_s": 36.26,
+      "peak_vram_gib": 0.0,
+      "cases": [
+        {
+          "name": "code",
+          "in_tokens": 29,
+          "out_tokens": 256,
+          "elapsed_s": 2.1973,
+          "e2e_tok_s": 116.5,
+          "token_sha256_16": "485a3d0495fb5ca7"
+        },
+        {
+          "name": "math",
+          "in_tokens": 37,
+          "out_tokens": 256,
+          "elapsed_s": 3.6152,
+          "e2e_tok_s": 70.81,
+          "token_sha256_16": "532914fc9a24fe00"
+        },
+        {
+          "name": "refactor",
+          "in_tokens": 28,
+          "out_tokens": 256,
+          "elapsed_s": 2.6373,
+          "e2e_tok_s": 97.07,
+          "token_sha256_16": "d86addf4457e00fa"
+        },
+        {
+          "name": "prose",
+          "in_tokens": 31,
+          "out_tokens": 256,
+          "elapsed_s": 4.1453,
+          "e2e_tok_s": 61.76,
+          "token_sha256_16": "d063d37772372bf5"
+        }
+      ],
+      "mean_e2e_tok_s": 86.53,
+      "label": "B1"
+    },
+    {
+      "arm": "B",
+      "load_s": 36.84,
+      "peak_vram_gib": 0.0,
+      "cases": [
+        {
+          "name": "code",
+          "in_tokens": 29,
+          "out_tokens": 256,
+          "elapsed_s": 2.1977,
+          "e2e_tok_s": 116.48,
+          "token_sha256_16": "2ae8151a16f10bb4"
+        },
+        {
+          "name": "math",
+          "in_tokens": 37,
+          "out_tokens": 256,
+          "elapsed_s": 3.6101,
+          "e2e_tok_s": 70.91,
+          "token_sha256_16": "532914fc9a24fe00"
+        },
+        {
+          "name": "refactor",
+          "in_tokens": 28,
+          "out_tokens": 256,
+          "elapsed_s": 2.7172,
+          "e2e_tok_s": 94.21,
+          "token_sha256_16": "db54e3d8756b32d5"
+        },
+        {
+          "name": "prose",
+          "in_tokens": 31,
+          "out_tokens": 256,
+          "elapsed_s": 3.4899,
+          "e2e_tok_s": 73.35,
+          "token_sha256_16": "09eee434af522c1e"
+        }
+      ],
+      "mean_e2e_tok_s": 88.74,
+      "label": "B2"
+    },
+    {
+      "arm": "A",
+      "load_s": 28.21,
+      "peak_vram_gib": 0.0,
+      "cases": [
+        {
+          "name": "code",
+          "in_tokens": 29,
+          "out_tokens": 256,
+          "elapsed_s": 5.0453,
+          "e2e_tok_s": 50.74,
+          "token_sha256_16": "4b8e3932785bf89d"
+        },
+        {
+          "name": "math",
+          "in_tokens": 37,
+          "out_tokens": 256,
+          "elapsed_s": 5.0332,
+          "e2e_tok_s": 50.86,
+          "token_sha256_16": "3b100dca1e8966d3"
+        },
+        {
+          "name": "refactor",
+          "in_tokens": 28,
+          "out_tokens": 256,
+          "elapsed_s": 5.0072,
+          "e2e_tok_s": 51.13,
+          "token_sha256_16": "a905e8295cda3cbf"
+        },
+        {
+          "name": "prose",
+          "in_tokens": 31,
+          "out_tokens": 256,
+          "elapsed_s": 4.9992,
+          "e2e_tok_s": 51.21,
+          "token_sha256_16": "9f0bfed3e9ad1530"
+        }
+      ],
+      "mean_e2e_tok_s": 50.98,
+      "label": "A2"
+    }
+  ]
+}
